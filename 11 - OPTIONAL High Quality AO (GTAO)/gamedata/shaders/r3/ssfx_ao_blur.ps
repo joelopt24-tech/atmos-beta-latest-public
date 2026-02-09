@@ -1,0 +1,47 @@
+#include "screenspace_common.h"
+#include "settings_screenspace_AO.h"
+
+uniform float4 blur_setup; // x: | y: | z: Buffer width | w: Buffer Height
+uniform float4 ao_setup; // Res | Intensity | - | Radius
+
+Texture2D ao_image;
+Texture2D s_hud_mask;
+
+float filter_test(float2 texcoord)
+{
+	float guide = s_position.SampleLevel(smp_nofilter, texcoord, 0.0).z;
+
+	float4 x_x2_y_xy = (float4)0.0;
+
+	for(int i = -1; i <= 1; i++)
+	for(int j = -1; j <= 1; j++)
+	{
+		float2 coords = texcoord + float2(i, j) / blur_setup.zw;
+
+		float s = ao_image.SampleLevel(smp_rtlinear, coords / blur_setup.x, 0.0).w;
+		float g = s_position.SampleLevel(smp_nofilter, coords, 0.0).z;
+	
+		x_x2_y_xy += float4(g, g * g, s, g * s);
+    }
+	x_x2_y_xy *= 1.0 / 9.0;
+
+	float cyx = (x_x2_y_xy.w - x_x2_y_xy.x * x_x2_y_xy.z);
+	float vx = abs(x_x2_y_xy.y - x_x2_y_xy.x * x_x2_y_xy.x) + 1e-4;
+
+	float beta = cyx * rcp(vx);
+	float alpha = x_x2_y_xy.z - beta * x_x2_y_xy.x;
+
+	return saturate(beta * guide + alpha);
+}
+
+float4 main(p_screen I) : SV_Target
+{
+	float2 tc = I.tc0 / blur_setup.x;
+
+	float2 tc2D = I.tc0.xy;
+	float2 Pos2D = I.hpos.xy;
+
+	float4 base_image = ao_image.SampleLevel(smp_linear, tc, 0);
+
+	return float4(base_image.r, 0, 0, filter_test(I.tc0.xy));
+} 
